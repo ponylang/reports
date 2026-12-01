@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>regex #100: fix matches on empty matches and \K positions</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --bg: #fafaf9;
+  --fg: #1c1917;
+  --muted: #78716c;
+  --accent: #2563eb;
+  --accent-soft: #dbeafe;
+  --border: #e7e5e4;
+  --code-bg: #f5f5f4;
+  --added-bg: #dcfce7;
+  --added-fg: #166534;
+  --removed-bg: #fee2e2;
+  --removed-fg: #991b1b;
+  --card-bg: #ffffff;
+  --nav-bg: #1c1917;
+  --nav-fg: #d6d3d1;
+  --nav-active: #60a5fa;
+  --diagram-node: #e0e7ff;
+  --diagram-edge: #6366f1;
+  --diagram-highlight: #f59e0b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0c0a09;
+    --fg: #e7e5e4;
+    --muted: #a8a29e;
+    --accent: #60a5fa;
+    --accent-soft: #1e3a5f;
+    --border: #292524;
+    --code-bg: #1c1917;
+    --added-bg: #052e16;
+    --added-fg: #86efac;
+    --removed-bg: #450a0a;
+    --removed-fg: #fca5a5;
+    --card-bg: #1c1917;
+    --nav-bg: #0c0a09;
+    --nav-fg: #a8a29e;
+    --nav-active: #60a5fa;
+    --diagram-node: #312e81;
+    --diagram-edge: #818cf8;
+    --diagram-highlight: #fbbf24;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0c0a09;
+  --fg: #e7e5e4;
+  --muted: #a8a29e;
+  --accent: #60a5fa;
+  --accent-soft: #1e3a5f;
+  --border: #292524;
+  --code-bg: #1c1917;
+  --added-bg: #052e16;
+  --added-fg: #86efac;
+  --removed-bg: #450a0a;
+  --removed-fg: #fca5a5;
+  --card-bg: #1c1917;
+  --nav-bg: #0c0a09;
+  --nav-fg: #a8a29e;
+  --nav-active: #60a5fa;
+  --diagram-node: #312e81;
+  --diagram-edge: #818cf8;
+  --diagram-highlight: #fbbf24;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  line-height: 1.6;
+  margin: 0;
+  padding: 0;
+}
+
+/* --- Nav rail --- */
+
+nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 220px;
+  height: 100vh;
+  background: var(--nav-bg);
+  color: var(--nav-fg);
+  padding: 24px 0;
+  overflow-y: auto;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+}
+
+nav .pr-label {
+  padding: 0 16px 8px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+nav .pr-title {
+  padding: 0 16px 20px;
+  font-size: 13px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  line-height: 1.4;
+}
+
+nav ul { list-style: none; padding: 12px 0; margin: 0; flex: 1; }
+
+nav a {
+  display: block;
+  padding: 7px 16px 7px 20px;
+  color: var(--nav-fg);
+  text-decoration: none;
+  font-size: 13px;
+  transition: background 0.15s, color 0.15s;
+  position: relative;
+}
+
+nav a:hover { background: rgba(255,255,255,0.05); }
+
+nav a.active {
+  color: var(--nav-active);
+  background: rgba(96,165,250,0.08);
+}
+
+nav a.active::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 4px; bottom: 4px;
+  width: 3px;
+  background: var(--nav-active);
+  border-radius: 0 2px 2px 0;
+}
+
+nav .kbd-help {
+  padding: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.9;
+}
+
+kbd {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 11px;
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+/* --- Main content --- */
+
+main {
+  margin-left: 220px;
+  padding: 32px 48px;
+  max-width: 860px;
+}
+
+section { margin-bottom: 48px; scroll-margin-top: 24px; }
+
+h1 { font-size: 24px; font-weight: 700; margin-bottom: 8px; text-wrap: balance; }
+h2 { font-size: 17px; font-weight: 600; margin-bottom: 16px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); display: inline-block; }
+h3 { font-size: 15px; font-weight: 600; margin: 20px 0 10px; }
+p { margin-bottom: 12px; }
+
+/* --- Components --- */
+
+.summary-box {
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  border-radius: 0 6px 6px 0;
+  font-size: 14px;
+}
+
+.panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+.panel-header {
+  padding: 10px 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  user-select: none;
+  font-size: 14px;
+}
+
+.panel-header:hover { background: rgba(0,0,0,0.02); }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .panel-header:hover { background: rgba(255,255,255,0.03); }
+}
+:root[data-theme="dark"] .panel-header:hover { background: rgba(255,255,255,0.03); }
+
+.panel-header .arrow { transition: transform 0.2s; font-size: 10px; color: var(--muted); flex-shrink: 0; }
+.panel.open .arrow { transform: rotate(90deg); }
+
+.panel-body { display: none; padding: 0 14px 14px; border-top: 1px solid var(--border); }
+.panel.open .panel-body { display: block; padding-top: 14px; }
+
+.badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 3px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.badge-removed { background: var(--removed-bg); color: var(--removed-fg); }
+.badge-added { background: var(--added-bg); color: var(--added-fg); }
+.badge-changed { background: var(--accent-soft); color: var(--accent); }
+
+.sig { font-family: 'IBM Plex Mono', monospace; font-size: 13px; min-width: 0; }
+
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.before-after > div { border-radius: 5px; overflow: hidden; min-width: 0; }
+.before-after label { display: block; padding: 3px 10px; font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.before-after .before label { background: var(--removed-bg); color: var(--removed-fg); }
+.before-after .after label { background: var(--added-bg); color: var(--added-fg); }
+
+pre { background: var(--code-bg); padding: 10px 14px; border-radius: 5px; overflow-x: auto; font-family: 'IBM Plex Mono', monospace; font-size: 12px; line-height: 1.5; }
+.before-after pre { border-radius: 0 0 5px 5px; margin: 0; }
+
+code { font-family: 'IBM Plex Mono', monospace; font-size: 12px; background: var(--code-bg); padding: 1px 4px; border-radius: 3px; }
+
+/* --- File map --- */
+
+.file-group-label { font-weight: 600; font-size: 13px; }
+.file-count { font-size: 12px; color: var(--muted); }
+.file-list { list-style: none; padding-left: 18px; }
+.file-list li { padding: 3px 0; font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+.file-list a { color: var(--muted); text-decoration: none; transition: color 0.15s; }
+.file-list a:hover { color: var(--accent); text-decoration: underline; }
+.file-list .stat { font-size: 11px; margin-left: 6px; }
+.file-list .stat-add { color: var(--added-fg); }
+.file-list .stat-del { color: var(--removed-fg); }
+
+.stats { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin-bottom: 4px; flex-wrap: wrap; }
+
+/* --- Diagrams --- */
+
+.diagram-container { margin: 16px 0; padding: 20px; background: var(--card-bg); border: 1px solid var(--border); border-radius: 6px; overflow-x: auto; }
+.diagram-container svg { display: block; margin: 0 auto; }
+svg text { font-family: 'Inter', sans-serif; fill: var(--fg); }
+
+/* --- API surface --- */
+
+.type-block { background: var(--card-bg); border: 1px solid var(--border); border-radius: 6px; margin-bottom: 16px; overflow: hidden; }
+.type-block-header { padding: 10px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.type-kind { font-family: 'IBM Plex Mono', monospace; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent); flex-shrink: 0; }
+.type-name { font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 600; min-width: 0; }
+.type-body { padding: 12px 14px; }
+.type-doc { font-size: 13px; color: var(--muted); margin-bottom: 12px; line-height: 1.5; }
+.method-list { list-style: none; padding: 0; margin: 0; }
+.method-list li { padding: 6px 0; border-top: 1px solid var(--border); font-family: 'IBM Plex Mono', monospace; font-size: 12px; line-height: 1.5; }
+.method-list li:first-child { border-top: none; }
+.method-kind { color: var(--accent); font-weight: 600; font-size: 11px; }
+
+/* --- Type navigation links --- */
+
+a.type-link { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent); }
+a.type-link:hover { border-bottom-style: solid; }
+
+/* --- Release notes --- */
+
+.release-notes-content { background: var(--card-bg); border: 1px solid var(--border); border-radius: 6px; padding: 16px 18px; font-size: 14px; line-height: 1.6; }
+.release-notes-content h3 { font-size: 15px; margin: 0 0 8px; }
+.release-notes-content p { margin-bottom: 8px; }
+.release-notes-content p:last-child { margin-bottom: 0; }
+.release-notes-content ul { margin: 8px 0 8px 20px; }
+.release-notes-content li { margin-bottom: 4px; }
+
+/* --- Responsive --- */
+
+@media (max-width: 768px) {
+  nav { position: static; width: 100%; height: auto; padding: 12px 16px; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 2px; padding: 8px 0; }
+  nav li { flex: none; }
+  nav a { padding: 5px 10px; font-size: 12px; border-radius: 4px; }
+  nav a.active::before { display: none; }
+  nav .kbd-help { display: none; }
+  main { margin-left: 0; padding: 16px; }
+  .before-after { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<nav>
+  <div class="pr-label">ponylang/regex</div>
+  <div class="pr-title">#100 &mdash; Fix <code>matches</code> on empty matches, and match positions for patterns that use <code>\K</code></div>
+  <ul>
+    <li><a href="#summary" class="active">Summary</a></li>
+    <li><a href="#motivation">Motivation</a></li>
+    <li><a href="#files">File Map</a></li>
+    <li><a href="#behavior">Behavioral Changes</a></li>
+    <li><a href="#api">API Changes</a></li>
+    <li><a href="#surface">Public API Surface</a></li>
+    <li><a href="#architecture">Architecture</a></li>
+    <li><a href="#release-notes">Release Notes</a></li>
+  </ul>
+  <div class="kbd-help"><kbd>j</kbd> / <kbd>k</kbd> next / prev section<br><kbd>Enter</kbd> expand focused item<br><kbd>Esc</kbd> collapse all</div>
+</nav>
+<main>
+<section id="summary">
+  <h1>Fix <code>matches</code> on empty matches, and match positions for patterns that use <code>\K</code></h1>
+  <div class="summary-box">Iterating over <code>Regex.matches</code> now ends after an empty match, and for patterns that use <code>\K</code>, <code>Match.start_pos()</code>, <code>end_pos()</code>, <code>matches</code> and <code>split</code> now use the reported match.</div>
+  <div class="stats"><span>6 files changed</span><span style="color:var(--added-fg)">+834</span><span style="color:var(--removed-fg)">&minus;31</span><span><a href="https://github.com/ponylang/regex/pull/100">PR #100</a></span><span><a href="https://github.com/ponylang/regex/issues/99">Issue #99</a></span></div>
+</section>
+<section id="motivation">
+  <h2>Motivation</h2>
+  <p>Issue <a href="https://github.com/ponylang/regex/issues/99">#99</a> reports two bugs. First, <code>MatchIterator</code> set the next start offset to <code>end_pos() + 1</code>. For an empty match that is <code>start_pos()</code>, so the next search found the same empty match again, and iteration never ended. Patterns such as <code>a*</code>, <code>x?</code> and a multiline <code>^$</code> do this.</p>
+  <p>Second, <code>start_pos()</code> returned PCRE2's startchar, which is where PCRE2 began the match. With <code>\K</code>, that is before the reported match. <code>end_pos()</code>, the next offset and <code>split</code> used it, so they gave wrong results, and on non-ASCII subjects iteration could resume inside a UTF-8 character.</p>
+  <p>This is PR 1 of the plan for <a href="https://github.com/ponylang/regex/issues/30">#30</a> (PCRE2 compile options). The compile option that #30 asks for, MULTILINE, makes the first bug easy to reach. The next-attempt rule follows PCRE2's <code>pcre2_next_match()</code>, written out because that function was added in PCRE2 10.47 and the PCRE2 package on Ubuntu 24.04 and Debian 12 is 10.42.</p>
+</section>
+<section id="files">
+  <h2>File Map</h2>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="file-group-label">Iteration and match positions</span>
+      <span class="file-count">3 files</span>
+    </div>
+    <div class="panel-body">
+      <ul class="file-list">
+        <li><a href="https://github.com/ponylang/regex/blob/c49ea1666a25603e0a8be8d978096b7f62c2c096/regex/match_iterator.pony" target="_blank" rel="noopener">regex/match_iterator.pony</a> <span class="stat"><span class="stat-add">+54</span> <span class="stat-del">&minus;10</span></span></li><li><a href="https://github.com/ponylang/regex/blob/c49ea1666a25603e0a8be8d978096b7f62c2c096/regex/match.pony" target="_blank" rel="noopener">regex/match.pony</a> <span class="stat"><span class="stat-add">+20</span> <span class="stat-del">&minus;4</span></span></li><li><a href="https://github.com/ponylang/regex/blob/c49ea1666a25603e0a8be8d978096b7f62c2c096/regex/regex.pony" target="_blank" rel="noopener">regex/regex.pony</a> <span class="stat"><span class="stat-add">+101</span> <span class="stat-del">&minus;17</span></span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="file-group-label">Panic primitive for an unreachable branch</span>
+      <span class="file-count">1 file</span>
+    </div>
+    <div class="panel-body">
+      <ul class="file-list">
+        <li><a href="https://github.com/ponylang/regex/blob/c49ea1666a25603e0a8be8d978096b7f62c2c096/regex/_unreachable.pony" target="_blank" rel="noopener">regex/_unreachable.pony</a> <span class="stat"><span class="stat-add">+21</span></span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="file-group-label">Tests</span>
+      <span class="file-count">1 file</span>
+    </div>
+    <div class="panel-body">
+      <ul class="file-list">
+        <li><a href="https://github.com/ponylang/regex/blob/c49ea1666a25603e0a8be8d978096b7f62c2c096/regex/_test.pony" target="_blank" rel="noopener">regex/_test.pony</a> <span class="stat"><span class="stat-add">+633</span></span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="file-group-label">Release notes</span>
+      <span class="file-count">1 file</span>
+    </div>
+    <div class="panel-body">
+      <ul class="file-list">
+        <li><a href="https://github.com/ponylang/regex/blob/c49ea1666a25603e0a8be8d978096b7f62c2c096/.release-notes/fix-match-iteration.md" target="_blank" rel="noopener">.release-notes/fix-match-iteration.md</a> <span class="stat"><span class="stat-add">+5</span></span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+<section id="behavior">
+  <h2>Behavioral Changes</h2>
+  <ul>
+    <li>Iteration over <code>matches</code> ends for every pattern. Each empty match is reported once. Example: <code>a*</code> over <code>"aaa"</code> gives the matches at <code>[0,3)</code> and <code>[3,3)</code>; before, <code>[3,3)</code> repeated forever.</li>
+    <li>For a pattern that uses <code>\K</code>, <code>Match.start_pos()</code> is the start of the reported match, the text that <code>m(0)?</code> returns, for a <code>Match</code> from <code>matches</code> or from <code>Regex.apply</code>. <code>end_pos()</code> follows from it. Example: <code>Regex("a\\Kb")?("xab")?</code> gives <code>start_pos()</code> 2; before, 1.</li>
+    <li><code>matches</code> with <code>a\Ka</code> over <code>"aaa"</code> gives one match (<code>[1,2)</code>); before, two. Perl also gives one.</li>
+    <li><code>split</code> with <code>a\Kb</code> over <code>"xaby"</code> gives <code>["xa", "y"]</code>; before, <code>["x", "by"]</code>. Perl also gives <code>("xa", "y")</code>.</li>
+    <li>With <code>é\K.</code> over <code>"ébééx"</code>, iteration gives <code>"b"</code> and <code>"é"</code> with JIT on and off. Before, JIT gave an extra <code>"x"</code> after resuming inside a character, and the interpreter stopped after <code>"b"</code>.</li>
+    <li>For patterns without <code>\K</code>, all positions and <code>split</code> results are the same as before.</li>
+    <li><code>matches()</code> runs the first match when it is called, and each step of a <code>has_next()</code>/<code>next()</code> loop runs one match instead of two. Code that calls <code>next()</code> once and stops pays for one extra match.</li>
+    <li>After <code>Regex.dispose()</code>, <code>has_next()</code> is false and <code>next()</code> raises an error, as before.</li>
+    <li>For <code>\K</code> inside a lookaround, the docstrings of <code>matches</code> and <code>split</code> say the results are undefined. Such patterns compile by default only on PCRE2 10.37 and older.</li>
+  </ul>
+</section>
+<section id="api">
+  <h2>API Changes</h2>
+  <p>No public signature changes. The changes are in behaviour and docstrings.</p>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="badge badge-changed">Changed</span>
+      <span class="sig">Match.start_pos(): USize &mdash; returns the start of the reported match</span>
+    </div>
+    <div class="panel-body">
+      <div class="before-after">
+        <div class="before"><label>Before</label><pre>  fun start_pos(): USize =&gt;
+    &quot;&quot;&quot;
+    Returns the character position of the first character in the match.
+    &quot;&quot;&quot;
+    @pcre2_get_startchar_8(_match)</pre></div>
+        <div class="after"><label>After</label><pre>  fun start_pos(): USize =&gt;
+    &quot;&quot;&quot;
+    Returns the byte offset in the subject of the first byte of the match, the
+    text that `apply(0)` returns.
+    &quot;&quot;&quot;
+    _ovector(0)</pre></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="badge badge-changed">Changed</span>
+      <span class="sig">Match.end_pos(): USize &mdash; docstring states byte offsets and the empty-match value</span>
+    </div>
+    <div class="panel-body">
+      <div class="before-after">
+        <div class="before"><label>Before</label><pre>  fun end_pos(): USize =&gt;
+    &quot;&quot;&quot;
+    Returns the character position of the last character in the match.
+    &quot;&quot;&quot;
+    var len = USize(0)
+    @pcre2_substring_length_bynumber_8(_match, U32(0), addressof len)
+    start_pos() + (len - 1)</pre></div>
+        <div class="after"><label>After</label><pre>  fun end_pos(): USize =&gt;
+    &quot;&quot;&quot;
+    Returns the byte offset in the subject of the last byte of the match.
+    For an empty match, the result is `start_pos() - 1`, which wraps to
+    `USize.max_value()` when the match is at offset 0.
+    &quot;&quot;&quot;
+    var len = USize(0)
+    @pcre2_substring_length_bynumber_8(_match, U32(0), addressof len)
+    start_pos() + (len - 1)</pre></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="badge badge-changed">Changed</span>
+      <span class="sig">Regex.matches(subject: String): MatchIterator &mdash; docstring</span>
+    </div>
+    <div class="panel-body">
+      <div class="before-after">
+        <div class="before"><label>Before</label><pre>  fun matches(subject: String): MatchIterator =&gt;
+    &quot;&quot;&quot;
+    Creates a match iterator from the regular expression that will iterate
+    over the supplied subject returning matches.
+    &quot;&quot;&quot;
+    MatchIterator(this, subject)</pre></div>
+        <div class="after"><label>After</label><pre>  fun matches(subject: String): MatchIterator =&gt;
+    &quot;&quot;&quot;
+    Creates a match iterator from the regular expression that will iterate
+    over the supplied subject returning matches.
+
+    The iterator returns empty matches too. After an empty match, the next
+    match cannot be another empty match at the same offset. The matches are
+    undefined for a pattern that uses `\K` inside a lookaround.
+    &quot;&quot;&quot;
+    MatchIterator(this, subject)</pre></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="badge badge-changed">Changed</span>
+      <span class="sig">Regex.split(subject: String, offset: USize = 0): Array[String] iso^ ? &mdash; cut and resume points</span>
+    </div>
+    <div class="panel-body">
+      <div class="before-after">
+        <div class="before"><label>Before</label><pre>  fun split(subject: String, offset: USize = 0): Array[String] iso^ ? =&gt;
+    &quot;&quot;&quot;
+    Split subject by non-empty occurrences of this pattern, returning a list
+    of the substrings.
+    &quot;&quot;&quot;
+    if _pattern.is_null() then
+      error
+    end
+
+    let out = recover Array[String] end
+    var off = offset
+
+    try
+      while off &lt; subject.size() do
+        let m&#x27; = _match(subject, off, _PCRE2.not_empty())?
+        let m = Match._create(subject, m&#x27;)
+        let off&#x27; = m.start_pos()
+        out.push(subject.substring(off.isize(), off&#x27;.isize()))
+        off = m.end_pos() + 1
+      end
+    else
+      out.push(subject.substring(off.isize()))
+    end
+
+    out
+</pre></div>
+        <div class="after"><label>After</label><pre>  fun split(subject: String, offset: USize = 0): Array[String] iso^ ? =&gt;
+    &quot;&quot;&quot;
+    Split subject by non-empty occurrences of this pattern, returning a list
+    of the substrings.
+
+    Each piece ends where a match starts. For a pattern that uses `\K`, that
+    is the start of the reported match. An empty match is not used to split,
+    including a match that `\K` makes empty. When the subject ends with a
+    match, the result has no empty piece after it. The result is undefined for
+    a pattern that uses `\K` inside a lookaround.
+    &quot;&quot;&quot;
+    if _pattern.is_null() then
+      error
+    end
+
+    let out = recover Array[String] end
+    var off = offset
+
+    try
+      while off &lt; subject.size() do
+        let m =
+          Match._create(
+            subject,
+            _match(subject, off, _PCRE2.not_empty())?)
+        let match_start = m._ovector(0)
+        let match_end = m._ovector(1)
+        out.push(subject.substring(off.isize(), match_start.isize()))
+        off =
+          if match_end &gt; off then
+            match_end
+          else
+            _NextCharBoundary(subject, off)
+          end
+      end
+    else
+      out.push(subject.substring(off.isize()))
+    end
+
+    out
+</pre></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-header" onclick="this.parentElement.classList.toggle('open')">
+      <span class="arrow">&#9654;</span>
+      <span class="badge badge-changed">Changed</span>
+      <span class="sig">MatchIterator &mdash; prefetching iterator with the pcre2_next_match() rule</span>
+    </div>
+    <div class="panel-body">
+      <div class="before-after">
+        <div class="before"><label>Before</label><pre>class MatchIterator is Iterator[Match]
+  &quot;&quot;&quot;
+  MatchIterator allows for calling code to repeatedly perform the same match
+  against a subject string as an iterator. This lets callers repeat the match
+  until no more matches exist.
+  &quot;&quot;&quot;
+  let _regex: Regex box
+  let _subject: String
+  var _offset: USize = 0
+
+  new create(regex&#x27;: Regex box, subject&#x27;: String, offset&#x27;: USize = 0) =&gt;
+    &quot;&quot;&quot;
+    Creates a new Match Iterator from a regular expression and a subject
+    string.
+    &quot;&quot;&quot;
+    _regex = regex&#x27;
+    _subject = consume subject&#x27;
+    _offset = offset&#x27;
+
+  fun has_next(): Bool =&gt;
+    &quot;&quot;&quot;
+    Indicates whether there is another match available.
+    &quot;&quot;&quot;
+    try
+      let m = _regex(_subject, _offset)?
+      true
+    else
+      false
+    end
+
+  fun ref next(): Match ? =&gt;
+    &quot;&quot;&quot;
+    Yields the next match to the regular expression or produces
+    an error if there is no match.
+    &quot;&quot;&quot;
+    let m = _regex(_subject, _offset)?
+    _offset = m.end_pos() + 1
+    m
+</pre></div>
+        <div class="after"><label>After</label><pre>class MatchIterator is Iterator[Match]
+  &quot;&quot;&quot;
+  MatchIterator allows for calling code to repeatedly perform the same match
+  against a subject string as an iterator. This lets callers repeat the match
+  until no more matches exist.
+  &quot;&quot;&quot;
+  let _regex: Regex box
+  let _subject: String
+  var _next: (Match | None) = None
+  var _attempt_offset: USize = 0
+
+  new create(regex&#x27;: Regex box, subject&#x27;: String, offset&#x27;: USize = 0) =&gt;
+    &quot;&quot;&quot;
+    Creates a new Match Iterator from a regular expression and a subject
+    string.
+    &quot;&quot;&quot;
+    _regex = regex&#x27;
+    _subject = consume subject&#x27;
+    _fetch(offset&#x27;, 0)
+
+  fun has_next(): Bool =&gt;
+    &quot;&quot;&quot;
+    Indicates whether there is another match available.
+    &quot;&quot;&quot;
+    (_next isnt None) and (not _regex._disposed())
+
+  fun ref next(): Match ? =&gt;
+    &quot;&quot;&quot;
+    Yields the next match to the regular expression or produces
+    an error if there is no match.
+    &quot;&quot;&quot;
+    if _regex._disposed() then
+      _next = None
+      error
+    end
+
+    let m = (_next = None) as Match
+    (let more, let offset, let options) = _step(m)
+    if more then
+      _fetch(offset, options)
+    end
+    m
+</pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="surface">
+  <h2>Public API Surface</h2>
+  <div class="type-block" id="type-Regex">
+    <div class="type-block-header">
+      <span class="badge badge-changed">Changed</span>
+      <span class="type-kind">class</span>
+      <span class="type-name">Regex</span>
+    </div>
+    <div class="type-body">
+      <div class="type-doc">A Perl-compatible regular expression, compiled with PCRE2 in UTF mode, with JIT matching when it is available. Changed in this PR: the docstrings of <code>matches</code> and <code>split</code>, and the behaviour of <code>split</code> for patterns that use <code>\K</code>.</div>
+      <ul class="method-list"><li><span class="method-kind">new</span> create(from: ByteSeq box, jit: Bool = true) ?</li><li><span class="method-kind">fun</span> matches(subject: String): MatchIterator</li><li><span class="method-kind">fun</span> eq(subject: ByteSeq box): Bool</li><li><span class="method-kind">fun</span> ne(subject: ByteSeq box): Bool</li><li><span class="method-kind">fun</span> apply(subject: ByteSeq, offset: USize = 0): Match^ ?</li><li><span class="method-kind">fun</span> replace[A: (ResizableSeq[U8] iso &amp; ByteSeq iso) = String iso](subject: ByteSeq, value: ByteSeq box, offset: USize = 0, global: Bool = false): A^ ?</li><li><span class="method-kind">fun</span> split(subject: String, offset: USize = 0): Array[String] iso^ ?</li><li><span class="method-kind">fun</span> index(name: String box): USize ?</li><li><span class="method-kind">fun ref</span> dispose()</li></ul>
+    </div>
+  </div>
+  <div class="type-block" id="type-Match">
+    <div class="type-block-header">
+      <span class="badge badge-changed">Changed</span>
+      <span class="type-kind">class</span>
+      <span class="type-name">Match</span>
+    </div>
+    <div class="type-body">
+      <div class="type-doc">Match data for one regex and one subject. Changed in this PR: <code>start_pos</code> now returns the start of the reported match, and both position docstrings say "byte offset".</div>
+      <ul class="method-list"><li><span class="method-kind">fun</span> size(): U32</li><li><span class="method-kind">fun</span> start_pos(): USize</li><li><span class="method-kind">fun</span> end_pos(): USize</li><li><span class="method-kind">fun</span> apply[A: (ByteSeq iso &amp; ResizableSeq[U8] iso) = String iso](i: U32): A^ ?</li><li><span class="method-kind">fun</span> find[A: (ByteSeq iso &amp; ResizableSeq[U8] iso) = String iso](name: String box): A^ ?</li><li><span class="method-kind">fun</span> groups(): Array[String] iso^</li><li><span class="method-kind">fun ref</span> dispose()</li></ul>
+    </div>
+  </div>
+  <div class="type-block" id="type-MatchIterator">
+    <div class="type-block-header">
+      <span class="badge badge-changed">Changed</span>
+      <span class="type-kind">class</span>
+      <span class="type-name">MatchIterator is Iterator[Match]</span>
+    </div>
+    <div class="type-body">
+      <div class="type-doc">Iterates over the matches of a regex in a subject. Changed in this PR: the implementation behind the same signatures.</div>
+      <ul class="method-list"><li><span class="method-kind">new</span> create(regex&#x27;: Regex box, subject&#x27;: String, offset&#x27;: USize = 0)</li><li><span class="method-kind">fun</span> has_next(): Bool</li><li><span class="method-kind">fun ref</span> next(): Match ?</li></ul>
+    </div>
+  </div>
+</section>
+<section id="architecture">
+  <h2>Architecture</h2>
+  <div class="diagram-container">
+<svg width="100%" viewBox="0 0 700 560" style="max-width:700px" role="img" aria-label="Iteration before and after the change">
+  <defs><marker id="ah" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="var(--diagram-edge)"/></marker></defs>
+  <text x="20" y="24" font-size="14" font-weight="600">Before</text>
+  <rect x="20" y="40" width="190" height="56" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="115" y="63" font-size="12" text-anchor="middle">has_next()</text>
+  <text x="115" y="81" font-size="12" text-anchor="middle">runs a match, discards it</text>
+  <rect x="255" y="40" width="190" height="56" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="350" y="63" font-size="12" text-anchor="middle">next()</text>
+  <text x="350" y="81" font-size="12" text-anchor="middle">runs the same match again</text>
+  <rect x="490" y="40" width="190" height="56" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-highlight)" stroke-width="2"/>
+  <text x="585" y="63" font-size="12" text-anchor="middle">offset = end_pos() + 1</text>
+  <text x="585" y="81" font-size="12" text-anchor="middle">startchar + length</text>
+  <line x1="210" y1="68" x2="253" y2="68" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <line x1="445" y1="68" x2="488" y2="68" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <path d="M585 96 L585 140 L115 140 L115 98" fill="none" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <text x="350" y="160" font-size="12" text-anchor="middle">empty match: offset = start, the same match repeats forever</text>
+  <text x="350" y="178" font-size="12" text-anchor="middle">\K: startchar is before the reported match, so the offset is wrong</text>
+  <line x1="20" y1="205" x2="680" y2="205" stroke="var(--border)" stroke-dasharray="6 4"/>
+  <text x="20" y="235" font-size="14" font-weight="600">After</text>
+  <rect x="20" y="252" width="190" height="56" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="115" y="275" font-size="12" text-anchor="middle">create() / next()</text>
+  <text x="115" y="293" font-size="12" text-anchor="middle">fetch the next match</text>
+  <rect x="255" y="252" width="190" height="56" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="350" y="275" font-size="12" text-anchor="middle">has_next()</text>
+  <text x="350" y="293" font-size="12" text-anchor="middle">reads the stored match</text>
+  <rect x="490" y="252" width="190" height="56" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-highlight)" stroke-width="2"/>
+  <text x="585" y="275" font-size="12" text-anchor="middle">_step reads ovector[0..1]</text>
+  <text x="585" y="293" font-size="12" text-anchor="middle">pcre2_next_match() rule</text>
+  <line x1="210" y1="280" x2="253" y2="280" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <line x1="445" y1="280" x2="488" y2="280" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <rect x="20" y="360" width="200" height="60" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="120" y="384" font-size="12" text-anchor="middle">non-empty match</text>
+  <text x="120" y="402" font-size="12" text-anchor="middle">next at ovector[1]</text>
+  <rect x="250" y="360" width="200" height="60" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="350" y="384" font-size="12" text-anchor="middle">empty match</text>
+  <text x="350" y="402" font-size="12" text-anchor="middle">same offset, NOTEMPTY_ATSTART</text>
+  <rect x="480" y="360" width="200" height="60" rx="6" fill="var(--diagram-node)" stroke="var(--diagram-edge)"/>
+  <text x="580" y="384" font-size="12" text-anchor="middle">\K in a lookaround, no progress</text>
+  <text x="580" y="402" font-size="12" text-anchor="middle">next UTF-8 character</text>
+  <path d="M585 308 L585 334 L120 334 L120 358" fill="none" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <line x1="350" y1="334" x2="350" y2="358" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <line x1="580" y1="334" x2="580" y2="358" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <path d="M350 420 L350 450 L20 450 L8 450 L8 280 L18 280" fill="none" stroke="var(--diagram-edge)" marker-end="url(#ah)"/>
+  <text x="350" y="480" font-size="12" text-anchor="middle">next() reads both offsets and fetches the next match before it returns,</text>
+  <text x="350" y="498" font-size="12" text-anchor="middle">so a caller's dispose() of the returned Match cannot affect the iterator.</text>
+  <text x="350" y="516" font-size="12" text-anchor="middle">has_next() and next() also stop once the Regex is disposed.</text>
+</svg>
+  </div>
+  <p>The three cases of <code>_step</code> are the three cases of <code>pcre2_next_match()</code> in PCRE2 10.47 (<code>src/pcre2_match_next.c</code>). One difference is documented in the <code>_step</code> docstring: after a <code>\K</code>-in-lookaround match that ends where its attempt started, this code moves on by one character, where upstream moves over a whole <code>\r\n</code> under the CRLF, ANY and ANYCRLF newline conventions. <code>split</code> keeps PCRE2_NOTEMPTY, cuts at <code>ovector[0]</code> and resumes at <code>ovector[1]</code>, or at the next character when that would not move forward. Both use one private UTF-8 boundary helper, <code>_NextCharBoundary</code>.</p>
+  <p>Test-only additions: <code>Regex._create_allow_lookaround_bsk</code> compiles <code>\K</code>-in-lookaround patterns on PCRE2 10.38 and later; <code>Regex._jit_active()</code> and <code>MatchIterator._attempt()</code> let the tests check that JIT was used and that every next attempt starts on a character boundary inside the subject.</p>
+</section>
+<section id="release-notes">
+  <h2>Release Notes</h2>
+  <div class="release-notes-content">
+    <h3>Fix <code>matches</code> on empty matches, and match positions for patterns that use <code>\K</code></h3>
+    <p>Iterating over <code>Regex.matches</code> never ended once it reached an empty match, which patterns such as <code>a*</code>, <code>x?</code> and a multiline <code>^$</code> produce. The iterator now ends, and it reports each empty match once.</p><p>For a pattern that uses <code>\K</code>, <code>Match.start_pos()</code> returned the offset where PCRE2 began the match, not the start of the reported match. <code>end_pos()</code>, <code>matches</code> and <code>split</code> used that offset, so they gave wrong results, and iteration could resume inside a UTF-8 character. For example, <code>Regex(&quot;a\\Ka&quot;)?.matches(&quot;aaa&quot;)</code> returned two matches instead of one, and <code>Regex(&quot;a\\Kb&quot;)?.split(&quot;xaby&quot;)</code> returned <code>[&quot;x&quot;, &quot;by&quot;]</code> instead of <code>[&quot;xa&quot;, &quot;y&quot;]</code>. <code>start_pos()</code> and <code>end_pos()</code> now describe the reported match, for a <code>Match</code> from <code>matches</code> or from <code>Regex.apply</code>, and <code>matches</code> and <code>split</code> use those positions.</p>
+  </div>
+</section>
+</main>
+
+<script>
+const sections = document.querySelectorAll('section');
+const navLinks = document.querySelectorAll('nav a[href^="#"]');
+let currentSection = 0;
+
+function updateActiveNav() {
+  navLinks.forEach(a => a.classList.remove('active'));
+  const id = sections[currentSection]?.id;
+  if (id) {
+    const link = document.querySelector('nav a[href="#' + id + '"]');
+    if (link) link.classList.add('active');
+  }
+}
+
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      const idx = Array.from(sections).indexOf(entry.target);
+      if (idx >= 0) { currentSection = idx; updateActiveNav(); }
+    }
+  });
+}, { rootMargin: '-20% 0px -60% 0px' });
+
+sections.forEach(s => observer.observe(s));
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'j' || e.key === 'J') {
+    e.preventDefault();
+    currentSection = Math.min(currentSection + 1, sections.length - 1);
+    sections[currentSection].scrollIntoView({ behavior: 'smooth' });
+    updateActiveNav();
+  } else if (e.key === 'k' || e.key === 'K') {
+    e.preventDefault();
+    currentSection = Math.max(currentSection - 1, 0);
+    sections[currentSection].scrollIntoView({ behavior: 'smooth' });
+    updateActiveNav();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    sections[currentSection].querySelectorAll('.panel:not(.open)').forEach(el => el.classList.add('open'));
+  } else if (e.key === 'Escape') {
+    document.querySelectorAll('.panel.open').forEach(el => el.classList.remove('open'));
+  }
+});
+
+navLinks.forEach(a => {
+  a.addEventListener('click', e => {
+    e.preventDefault();
+    const target = document.querySelector(a.getAttribute('href'));
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth' });
+      const idx = Array.from(sections).indexOf(target);
+      if (idx >= 0) { currentSection = idx; updateActiveNav(); }
+    }
+  });
+});
+
+// --- Type navigation ---
+(function() {
+  const typeIndex = new Map();
+  document.querySelectorAll('.type-block[id]').forEach(block => {
+    const nameEl = block.querySelector('.type-name');
+    if (!nameEl) return;
+    const raw = nameEl.textContent.trim();
+    const bare = raw.replace(/\[.*/, '').replace(/\s+is\s+.*/, '').replace(/.*\./, '');
+    if (bare) typeIndex.set(bare, block.id);
+  });
+  if (typeIndex.size === 0) return;
+
+  const names = Array.from(typeIndex.keys()).sort((a, b) => b.length - a.length);
+  const pattern = new RegExp('\\b(' + names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'g');
+
+  function walk(node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const tag = node.tagName;
+      if (tag === 'A' || tag === 'PRE' || tag === 'CODE' || tag === 'svg' || tag === 'SCRIPT' || tag === 'STYLE') return;
+      if (node.classList.contains('type-name')) return;
+      Array.from(node.childNodes).forEach(walk);
+    } else if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent;
+      if (!pattern.test(text)) return;
+      pattern.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      let m;
+      while ((m = pattern.exec(text)) !== null) {
+        const typeName = m[1];
+        const anchor = typeIndex.get(typeName);
+        const ownerBlock = node.parentElement?.closest('.type-block');
+        if (ownerBlock && ownerBlock.id === anchor) continue;
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const a = document.createElement('a');
+        a.className = 'type-link';
+        a.href = '#' + anchor;
+        a.textContent = typeName;
+        a.addEventListener('click', e => {
+          e.preventDefault();
+          document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth' });
+        });
+        frag.appendChild(a);
+        last = m.index + typeName.length;
+      }
+      if (last === 0) return;
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    }
+  }
+  walk(document.querySelector('main'));
+})();
+</script>
+</body>
+</html>

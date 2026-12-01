@@ -238,6 +238,10 @@ h2 { font-size: 17px; font-weight: 600; margin-bottom: 16px; padding-bottom: 6px
   <h2>PR Overviews</h2>
   <ul class="report-list">
     <li>
+      <a href="regex-match-iteration-fix/">regex #100 — Fix matches on empty matches and \K match positions</a>
+      <div class="report-desc">Iteration over Regex.matches ends after empty matches; Match positions, matches and split use the reported match for \K patterns.</div>
+    </li>
+    <li>
       <a href="ponyc-orca-alias-order/">ponyc #6696 — Fix garbage collection for tag aliases</a>
       <div class="report-desc">Garbage collection preserves children reachable through a readable alias after a tag alias.</div>
     </li>
