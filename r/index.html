@@ -238,6 +238,10 @@ h2 { font-size: 17px; font-weight: 600; margin-bottom: 16px; padding-bottom: 6px
   <h2>PR Overviews</h2>
   <ul class="report-list">
     <li>
+      <a href="ponyc-intrusive-run-queue/">ponyc #7225 — Speed up scheduling actors</a>
+      <div class="report-desc">Replaces the scheduler run queue with an intrusive queue: no allocation per schedule, no 16-byte compare-and-swap or ABA counter. Runtime change across mpmcq, scheduler and actor, with before/after diagrams.</div>
+    </li>
+    <li>
       <a href="regex-match-iteration-fix/">regex #100 — Fix matches on empty matches and \K match positions</a>
       <div class="report-desc">Iteration over Regex.matches ends after empty matches; Match positions, matches and split use the reported match for \K patterns.</div>
     </li>
